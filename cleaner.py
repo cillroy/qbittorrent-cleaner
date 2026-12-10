@@ -270,6 +270,30 @@ def format_hours(hours):
     return "%.1f hours" % hours
 
 
+def torrent_content_path(torrent):
+    """Full path of a torrent's content on disk.
+
+    Prefers qBittorrent's content_path (the file for single-file torrents, the
+    root folder for multi-file torrents). Falls back to save_path + name.
+    """
+    torrent = torrent or {}
+    content = str(torrent.get("content_path") or "").strip()
+    if content:
+        return content
+    save = str(torrent.get("save_path") or "").strip().rstrip("/\\")
+    name = str(torrent.get("name") or "").strip()
+    if save and name:
+        sep = "\\" if "\\" in save else "/"
+        return f"{save}{sep}{name}"
+    return save
+
+
+def with_path(msg, torrent):
+    """Append ' | path: <full path>' to a log message when the path is known."""
+    path = torrent_content_path(torrent)
+    return f"{msg} | path: {path}" if path else msg
+
+
 def torrent_preview_fields(torrent, hours_since):
     last_hours = _field_last_activity_hours(torrent, hours_since)
     added_hours = _field_added_on_hours(torrent, hours_since)
@@ -432,7 +456,7 @@ class Cleaner:
                         break
 
                     if rule_is_dry_run(rule, global_dry_run):
-                        msg = f"Would delete: {name} via rule {rule_name}"
+                        msg = with_path(f"Would delete: {name} via rule {rule_name}", t)
                         self.logger(msg)
                         if self.notifier:
                             self.notifier(msg)
@@ -462,7 +486,7 @@ class Cleaner:
                         action.get("delete_files", False)
                     )
                     deleted += 1
-                    msg = f"Deleted: {name} via rule {rule_name}"
+                    msg = with_path(f"Deleted: {name} via rule {rule_name}", t)
                     self.logger(msg)
                     if self.notifier:
                         self.notifier(msg)
