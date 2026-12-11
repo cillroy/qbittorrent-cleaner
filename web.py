@@ -1,6 +1,7 @@
 # web.py - Web interface for qBittorrent Cleaner
 
 import os
+import re
 import subprocess
 import yaml
 import uvicorn
@@ -19,6 +20,7 @@ from cleaner import (
     load_cleanup_settings,
     preview_rule,
     hours_since_now,
+    format_size,
 )
 from yamlutil import apply_yaml_updates
 from qb_api import QBClient
@@ -232,6 +234,40 @@ def get_recent_logs(lines=50, kind="action"):
     except Exception as e:
         return [f"Error aggregating logs: {e}"]
 
+_LOGGED_SIZE_RE = re.compile(r"\| size: ([0-9]+(?:\.[0-9]+)?) (B|KB|MB|GB|TB|PB)\b")
+_SIZE_FACTORS = {"B": 1, "KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3,
+                 "TB": 1024 ** 4, "PB": 1024 ** 5}
+
+
+def parse_logged_size(line):
+    """Bytes from a ' | size: 1.42 GB' suffix on a log line, or None if absent."""
+    match = _LOGGED_SIZE_RE.search(line or "")
+    if not match:
+        return None
+    try:
+        return int(round(float(match.group(1)) * _SIZE_FACTORS[match.group(2)]))
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def _empty_deletion_stats():
+    return {
+        "last_24h": 0,
+        "last_30d": 0,
+        "total": 0,
+        "freed_24h": 0,
+        "freed_30d": 0,
+        "freed_total": 0,
+        "freed_24h_text": format_size(0),
+        "freed_30d_text": format_size(0),
+        "freed_total_text": format_size(0),
+        "sized_24h": 0,
+        "sized_30d": 0,
+        "sized_total": 0,
+        "size_tracked_since": None,
+    }
+
+
 def get_deletion_stats():
     """Count torrents deleted in the last 24 hours and 30 days"""
     try:
@@ -246,7 +282,7 @@ def get_deletion_stats():
             log_files = glob.glob(os.path.join(BASE_DIR, "qb-cleaner.log*"))
 
         if not log_files:
-            return {"last_24h": 0, "last_30d": 0}
+            return _empty_deletion_stats()
 
         now = datetime.now()
         last_24h = now - timedelta(hours=24)
@@ -254,6 +290,14 @@ def get_deletion_stats():
 
         deletions_24h = 0
         deletions_30d = 0
+        freed_24h = 0
+        freed_30d = 0
+        freed_total = 0
+        deletions_total = 0
+        sized_24h = 0
+        sized_30d = 0
+        sized_total = 0
+        size_tracked_since = None
 
         # Read all log files
         for log_file in log_files:
@@ -279,6 +323,19 @@ def get_deletion_stats():
                                     deletions_24h += 1
                                 if log_time >= last_30d:
                                     deletions_30d += 1
+                                deletions_total += 1
+                                size = parse_logged_size(line)
+                                if size is not None:
+                                    sized_total += 1
+                                    freed_total += size
+                                    if size_tracked_since is None or log_time < size_tracked_since:
+                                        size_tracked_since = log_time
+                                if size is not None and log_time >= last_24h:
+                                    sized_24h += 1
+                                    freed_24h += size
+                                if size is not None and log_time >= last_30d:
+                                    sized_30d += 1
+                                    freed_30d += size
 
                             except (ValueError, IndexError):
                                 # Skip lines that don't match expected format
@@ -290,11 +347,24 @@ def get_deletion_stats():
 
         return {
             "last_24h": deletions_24h,
-            "last_30d": deletions_30d
+            "last_30d": deletions_30d,
+            "total": deletions_total,
+            "freed_24h": freed_24h,
+            "freed_30d": freed_30d,
+            "freed_total": freed_total,
+            "freed_24h_text": format_size(freed_24h),
+            "freed_30d_text": format_size(freed_30d),
+            "freed_total_text": format_size(freed_total),
+            "sized_24h": sized_24h,
+            "sized_30d": sized_30d,
+            "sized_total": sized_total,
+            "size_tracked_since": (
+                size_tracked_since.strftime("%b %d, %Y") if size_tracked_since else None
+            ),
         }
 
     except Exception as e:
-        return {"last_24h": 0, "last_30d": 0}
+        return _empty_deletion_stats()
 
 def is_local_client(request: Request):
     host = (request.client.host if request.client else "") or ""

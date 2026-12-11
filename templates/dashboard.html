@@ -74,6 +74,18 @@
                 <div class="card-body">
                     <p><strong>Torrents deleted (last 24h):</strong> {{ deletion_stats.last_24h }}</p>
                     <p><strong>Torrents deleted (last 30 days):</strong> {{ deletion_stats.last_30d }}</p>
+                    <p><strong>Torrents deleted (all retained logs):</strong> {{ deletion_stats.total }}</p>
+                    <hr class="my-2">
+                    <p><strong>Space freed (last 24h):</strong> {{ deletion_stats.freed_24h_text }}</p>
+                    <p><strong>Space freed (last 30 days):</strong> {{ deletion_stats.freed_30d_text }}</p>
+                    <p><strong>Space freed (all retained logs):</strong> {{ deletion_stats.freed_total_text }}</p>
+                    <p class="text-muted small mb-2">
+                        {% if deletion_stats.size_tracked_since %}
+                        Space freed counts only deletions whose log line records a size (size tracked since {{ deletion_stats.size_tracked_since }}). Older deletions without a size are counted above but not included here.
+                        {% else %}
+                        Space freed counts only deletions whose log line records a size. No deletion with a recorded size yet.
+                        {% endif %}
+                    </p>
                     <p><strong>Delete cap:</strong> {{ cleanup.max_deletes_per_run }} torrent{{ 's' if cleanup.max_deletes_per_run != 1 else '' }} per run</p>
                     {% if cleanup.dry_run %}
                     <p class="mb-0"><span class="badge bg-warning text-dark">Global test mode</span> — no torrents will be deleted</p>

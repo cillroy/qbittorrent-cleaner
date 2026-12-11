@@ -294,6 +294,45 @@ def with_path(msg, torrent):
     return f"{msg} | path: {path}" if path else msg
 
 
+_SIZE_UNITS = ("B", "KB", "MB", "GB", "TB", "PB")
+
+
+def torrent_size_bytes(torrent):
+    """Content size in bytes from qBittorrent (size, else total_size), or None."""
+    torrent = torrent or {}
+    for key in ("size", "total_size"):
+        value = torrent.get(key)
+        if value is None or value == "":
+            continue
+        try:
+            value = int(float(value))
+        except (TypeError, ValueError):
+            continue
+        if value >= 0:
+            return value
+    return None
+
+
+def format_size(num_bytes):
+    """Human-readable size with two decimals, e.g. '1.42 GB' (1024-based)."""
+    size = float(num_bytes)
+    unit = _SIZE_UNITS[0]
+    for candidate in _SIZE_UNITS:
+        unit = candidate
+        if size < 1024.0 or candidate == _SIZE_UNITS[-1]:
+            break
+        size /= 1024.0
+    if unit == "B":
+        return f"{int(size)} B"
+    return f"{size:.2f} {unit}"
+
+
+def with_size(msg, torrent):
+    """Append ' | size: <human size>' when qBittorrent reported a size."""
+    size = torrent_size_bytes(torrent)
+    return f"{msg} | size: {format_size(size)}" if size is not None else msg
+
+
 def torrent_preview_fields(torrent, hours_since):
     last_hours = _field_last_activity_hours(torrent, hours_since)
     added_hours = _field_added_on_hours(torrent, hours_since)
@@ -456,7 +495,7 @@ class Cleaner:
                         break
 
                     if rule_is_dry_run(rule, global_dry_run):
-                        msg = with_path(f"Would delete: {name} via rule {rule_name}", t)
+                        msg = with_size(with_path(f"Would delete: {name} via rule {rule_name}", t), t)
                         self.logger(msg)
                         if self.notifier:
                             self.notifier(msg)
@@ -486,7 +525,7 @@ class Cleaner:
                         action.get("delete_files", False)
                     )
                     deleted += 1
-                    msg = with_path(f"Deleted: {name} via rule {rule_name}", t)
+                    msg = with_size(with_path(f"Deleted: {name} via rule {rule_name}", t), t)
                     self.logger(msg)
                     if self.notifier:
                         self.notifier(msg)
