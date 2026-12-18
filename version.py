@@ -15,6 +15,7 @@ def normalize_version(value):
 
 
 def version_tuple(value):
+    """Comparable tuple of numeric version segments (major.minor.patch.build...)."""
     parts = []
     for piece in normalize_version(value).split("."):
         digits = ""
@@ -26,7 +27,7 @@ def version_tuple(value):
         parts.append(int(digits or 0))
     while len(parts) < 3:
         parts.append(0)
-    return tuple(parts[:3])
+    return tuple(parts)
 
 
 def read_local_version():
