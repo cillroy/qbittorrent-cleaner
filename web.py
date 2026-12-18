@@ -780,9 +780,11 @@ def update_schedule(
 
 
 @app.get("/help", response_class=HTMLResponse)
-def help_page(request: Request, auth=Depends(authenticate)):
+def help_page(request: Request, auth=Depends(authenticate), refresh: int = 0):
     template = jinja_env.get_template("help.html")
-    return HTMLResponse(content=template.render(update=check_for_update()))
+    return HTMLResponse(
+        content=template.render(update=check_for_update(force=bool(refresh)))
+    )
 
 
 @app.get("/api/updates")

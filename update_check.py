@@ -11,7 +11,9 @@ GITHUB_OWNER = "cillroy"
 GITHUB_REPO = "qbittorrent-cleaner"
 LATEST_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases"
-CACHE_SECONDS = 6 * 3600
+# Keep this short so a just-published GitHub release shows up in the web UI without
+# waiting all afternoon. Tray "Check for updates" still force-refreshes.
+CACHE_SECONDS = 15 * 60
 
 
 def _empty_result(local, **extra):

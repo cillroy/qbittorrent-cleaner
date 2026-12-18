@@ -16,7 +16,7 @@
             {% if update.update_available %}
             <strong>Update available:</strong> {{ update.local }} → {{ update.latest }}.
             <a href="{{ update.release_url }}" target="_blank" rel="noopener">GitHub release</a>.
-            Copy new files (not <code>rules.yaml</code>) and run <code>update.cmd</code>.
+            Copy new files (not <code>rules.yaml</code>) and run <code>update.cmd</code>, or use Dashboard → Install now / tray → Install GitHub update.
             {% elif update.error %}
             Could not check for updates: {{ update.message }}
             {% elif update.latest %}
@@ -24,6 +24,9 @@
             {% else %}
             You are on {{ update.local }}. {{ update.message or "No GitHub releases published yet." }}
             {% endif %}
+            <div class="mt-2">
+                <a class="btn btn-sm btn-outline-secondary" href="/help?refresh=1">Check for updates now</a>
+            </div>
         </div>
         {% endif %}
 

@@ -13,11 +13,18 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(version_tuple("1.2"), (1, 2, 0))
         self.assertEqual(version_tuple("1"), (1, 0, 0))
 
-    def test_pipeline_build_segment_orders_correctly(self):
+    def test_pipeline_build_id_as_patch_orders_correctly(self):
+        # Pipeline stamps major.minor.<Build.BuildId> so older 3-part comparators
+        # (and current installs on 1.0.14) still see a newer release.
+        self.assertLess(version_tuple("1.0.14"), version_tuple("1.0.849"))
+        self.assertLess(version_tuple("1.0.849"), version_tuple("1.0.850"))
+        self.assertGreater(version_tuple("1.0.849"), version_tuple("1.0.14"))
+
+    def test_four_part_versions_still_compare(self):
         self.assertLess(version_tuple("1.0.14"), version_tuple("1.0.14.42"))
         self.assertLess(version_tuple("1.0.14.42"), version_tuple("1.0.14.100"))
-        self.assertLess(version_tuple("1.0.14.999"), version_tuple("1.0.15"))
-        self.assertGreater(version_tuple("1.0.14.523"), version_tuple("1.0.14"))
+        # Important: a 4th segment alone is invisible to old [:3] comparators.
+        self.assertEqual(version_tuple("1.0.14.849")[:3], version_tuple("1.0.14"))
 
 
 if __name__ == "__main__":
