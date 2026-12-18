@@ -97,6 +97,26 @@
 
     <div class="row">
         <div class="col-12">
+            <div class="card mb-4" id="freed-trend-panel">
+                <div class="card-header">
+                    <h5 class="card-title mb-0">Space freed (last {{ deletion_stats.freed_trend.days }} days)</h5>
+                </div>
+                <div class="card-body">
+                    {% if deletion_stats.freed_trend.has_data %}
+                    <div style="position: relative; height: 280px;">
+                        <canvas id="freed-trend-chart" aria-label="Space freed over time"></canvas>
+                    </div>
+                    <p class="text-muted small mb-0 mt-2">Bars are space freed each day; the line is the running total over this window.</p>
+                    {% else %}
+                    <p class="text-muted mb-0">No sized deletions in the last {{ deletion_stats.freed_trend.days }} days yet. The chart will fill in as cleanup runs record sizes.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-12">
             <div class="card mb-4" id="drives-panel">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="card-title mb-0">Local Drives</h5>
@@ -172,7 +192,119 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
+const freedTrend = {{ deletion_stats.freed_trend|tojson }};
+
+function formatFreedBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let value = n;
+    let i = 0;
+    while (value >= 1024 && i < units.length - 1) {
+        value /= 1024;
+        i += 1;
+    }
+    if (i === 0) return Math.round(value) + ' B';
+    return value.toFixed(2) + ' ' + units[i];
+}
+
+function initFreedTrendChart() {
+    const canvas = document.getElementById('freed-trend-chart');
+    if (!canvas || typeof Chart === 'undefined' || !freedTrend || !freedTrend.has_data) return;
+
+    new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: freedTrend.labels || [],
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Daily',
+                    data: freedTrend.freed || [],
+                    yAxisID: 'y',
+                    backgroundColor: 'rgba(25, 135, 84, 0.55)',
+                    borderColor: 'rgba(25, 135, 84, 0.9)',
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    maxBarThickness: 28,
+                    order: 2,
+                },
+                {
+                    type: 'line',
+                    label: 'Cumulative',
+                    data: freedTrend.cumulative_freed || [],
+                    yAxisID: 'y1',
+                    borderColor: 'rgba(13, 110, 253, 0.95)',
+                    backgroundColor: 'rgba(13, 110, 253, 0.12)',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointHoverRadius: 4,
+                    tension: 0.25,
+                    fill: true,
+                    order: 1,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    align: 'end',
+                    labels: { boxWidth: 12, boxHeight: 12 }
+                },
+                tooltip: {
+                    callbacks: {
+                        afterBody: function(items) {
+                            const idx = items && items[0] ? items[0].dataIndex : -1;
+                            if (idx < 0) return [];
+                            const deletions = (freedTrend.deletions || [])[idx] || 0;
+                            return ['Deletions that day: ' + deletions];
+                        },
+                        label: function(ctx) {
+                            return ctx.dataset.label + ': ' + formatFreedBytes(ctx.parsed.y || 0);
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: {
+                        maxRotation: 0,
+                        autoSkip: true,
+                        maxTicksLimit: 10
+                    },
+                    grid: { display: false }
+                },
+                y: {
+                    type: 'linear',
+                    position: 'left',
+                    beginAtZero: true,
+                    title: { display: true, text: 'Daily' },
+                    ticks: {
+                        callback: function(value) { return formatFreedBytes(value); }
+                    }
+                },
+                y1: {
+                    type: 'linear',
+                    position: 'right',
+                    beginAtZero: true,
+                    grid: { drawOnChartArea: false },
+                    title: { display: true, text: 'Cumulative' },
+                    ticks: {
+                        callback: function(value) { return formatFreedBytes(value); }
+                    }
+                }
+            }
+        }
+    });
+}
+
 function installGithubUpdate() {
     if (!confirm('Download the latest GitHub release and install it? The service and web UI will restart.')) return;
     fetch('/api/updates/install', { method: 'POST' })
@@ -258,5 +390,6 @@ function refreshDrives() {
 }
 
 setInterval(refreshDrives, 15000);
+initFreedTrendChart();
 </script>
 {% endblock %}

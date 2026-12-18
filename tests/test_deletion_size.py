@@ -152,6 +152,41 @@ class DeletionStatsSizeTests(unittest.TestCase):
         self.assertEqual(
             stats["size_tracked_since"], self.recent_date.strftime("%b %d, %Y")
         )
+        trend = stats["freed_trend"]
+        self.assertTrue(trend["has_data"])
+        self.assertEqual(trend["days"], 30)
+        self.assertEqual(len(trend["labels"]), 30)
+        self.assertEqual(len(trend["freed"]), 30)
+        self.assertEqual(sum(trend["freed"]), int(1.5 * 1024 ** 3))
+        self.assertEqual(trend["cumulative_freed"][-1], int(1.5 * 1024 ** 3))
+        self.assertEqual(sum(trend["deletions"]), 3)
+
+    def test_freed_trend_buckets_by_day(self):
+        now = datetime.now()
+        fmt = "%Y-%m-%d %H:%M:%S,%f"
+        day_a = (now - timedelta(days=5)).strftime(fmt)[:-3]
+        day_b = (now - timedelta(days=2)).strftime(fmt)[:-3]
+        lines = [
+            f"{day_a} [INFO] Deleted: A via rule r | path: E:\\T\\A | size: 1.00 GB",
+            f"{day_a} [INFO] Deleted: B via rule r | path: E:\\T\\B | size: 512.00 MB",
+            f"{day_b} [INFO] Deleted: C via rule r | path: E:\\T\\C | size: 2.00 GB",
+        ]
+        with open(os.path.join(self.tmp, "qb-cleaner.log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        with patch.object(web, "ACTIONS_LOG_DIR", self.tmp), \
+                patch.object(web, "BASE_DIR", self.tmp):
+            trend = web.get_deletion_stats()["freed_trend"]
+        today = now.date()
+        idx_a = 30 - 1 - 5
+        idx_b = 30 - 1 - 2
+        self.assertEqual(trend["freed"][idx_a], int(1.5 * 1024 ** 3))
+        self.assertEqual(trend["deletions"][idx_a], 2)
+        self.assertEqual(trend["freed"][idx_b], int(2 * 1024 ** 3))
+        self.assertEqual(trend["deletions"][idx_b], 1)
+        self.assertEqual(trend["cumulative_freed"][idx_a], int(1.5 * 1024 ** 3))
+        self.assertEqual(trend["cumulative_freed"][idx_b], int(3.5 * 1024 ** 3))
+        self.assertEqual(trend["cumulative_freed"][-1], int(3.5 * 1024 ** 3))
+        self.assertEqual(trend["labels"][-1], today.strftime("%b %d"))
 
     def test_no_logs_returns_empty_stats(self):
         empty = tempfile.mkdtemp()
@@ -162,6 +197,9 @@ class DeletionStatsSizeTests(unittest.TestCase):
         self.assertEqual(stats["last_24h"], 0)
         self.assertIsNone(stats["size_tracked_since"])
         self.assertEqual(stats["freed_total_text"], "0 B")
+        self.assertFalse(stats["freed_trend"]["has_data"])
+        self.assertEqual(stats["freed_trend"]["days"], 30)
+        self.assertEqual(sum(stats["freed_trend"]["freed"]), 0)
 
 
 if __name__ == "__main__":

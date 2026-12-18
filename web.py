@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.base import BaseHTTPMiddleware
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 import win32serviceutil
 from cleaner import (
     Cleaner,
@@ -250,6 +250,29 @@ def parse_logged_size(line):
         return None
 
 
+_FREED_TREND_DAYS = 30
+
+
+def _empty_freed_trend(days=_FREED_TREND_DAYS):
+    """Daily labels/buckets for the space-freed chart (inclusive of today)."""
+    today = datetime.now().date()
+    start = today - timedelta(days=max(1, int(days)) - 1)
+    labels = []
+    day = start
+    while day <= today:
+        labels.append(day.strftime("%b %d"))
+        day += timedelta(days=1)
+    zeros = [0] * len(labels)
+    return {
+        "days": len(labels),
+        "labels": labels,
+        "freed": list(zeros),
+        "deletions": list(zeros),
+        "cumulative_freed": list(zeros),
+        "has_data": False,
+    }
+
+
 def _empty_deletion_stats():
     return {
         "last_24h": 0,
@@ -265,6 +288,7 @@ def _empty_deletion_stats():
         "sized_30d": 0,
         "sized_total": 0,
         "size_tracked_since": None,
+        "freed_trend": _empty_freed_trend(),
     }
 
 
@@ -273,7 +297,6 @@ def get_deletion_stats():
     try:
         import glob
         import os
-        from datetime import datetime, timedelta
 
         # Find all log files (main + archived)
         log_pattern = os.path.join(ACTIONS_LOG_DIR, "qb-cleaner.log*")
@@ -287,6 +310,13 @@ def get_deletion_stats():
         now = datetime.now()
         last_24h = now - timedelta(hours=24)
         last_30d = now - timedelta(days=30)
+        today = now.date()
+        trend_start = today - timedelta(days=_FREED_TREND_DAYS - 1)
+        day_index = {
+            (trend_start + timedelta(days=i)): i for i in range(_FREED_TREND_DAYS)
+        }
+        daily_freed = [0] * _FREED_TREND_DAYS
+        daily_deletions = [0] * _FREED_TREND_DAYS
 
         deletions_24h = 0
         deletions_30d = 0
@@ -337,6 +367,13 @@ def get_deletion_stats():
                                     sized_30d += 1
                                     freed_30d += size
 
+                                day = log_time.date()
+                                idx = day_index.get(day)
+                                if idx is not None:
+                                    daily_deletions[idx] += 1
+                                    if size is not None:
+                                        daily_freed[idx] += size
+
                             except (ValueError, IndexError):
                                 # Skip lines that don't match expected format
                                 continue
@@ -344,6 +381,18 @@ def get_deletion_stats():
             except Exception as e:
                 # Skip files that can't be read
                 continue
+
+        cumulative = []
+        running = 0
+        for value in daily_freed:
+            running += value
+            cumulative.append(running)
+
+        trend = _empty_freed_trend()
+        trend["freed"] = daily_freed
+        trend["deletions"] = daily_deletions
+        trend["cumulative_freed"] = cumulative
+        trend["has_data"] = any(v > 0 for v in daily_freed)
 
         return {
             "last_24h": deletions_24h,
@@ -361,6 +410,7 @@ def get_deletion_stats():
             "size_tracked_since": (
                 size_tracked_since.strftime("%b %d, %Y") if size_tracked_since else None
             ),
+            "freed_trend": trend,
         }
 
     except Exception as e:
