@@ -119,6 +119,23 @@ class ParseLoggedSizeTests(unittest.TestCase):
         self.assertIsNone(web.parse_logged_size("Deleted: X via rule r | path: E:\\T\\X"))
 
 
+class ParseLoggedDriveTests(unittest.TestCase):
+    def test_windows_drive_letter(self):
+        line = r"Deleted: X via rule r | path: d:\Media\TV\X | size: 1.42 GB"
+        self.assertEqual(web.parse_logged_path(line), r"d:\Media\TV\X")
+        self.assertEqual(web.parse_logged_drive(line), "D:")
+
+    def test_forward_slash_and_unc(self):
+        self.assertEqual(web.drive_from_path("E:/T/X"), "E:")
+        self.assertEqual(
+            web.drive_from_path(r"\\nas\media\TV\X"), r"\\nas\media"
+        )
+
+    def test_missing_path_and_unix(self):
+        self.assertIsNone(web.parse_logged_drive("Deleted: X via rule r | size: 1.00 GB"))
+        self.assertEqual(web.drive_from_path("/data/movies/X"), "Other")
+
+
 class DeletionStatsSizeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -160,6 +177,10 @@ class DeletionStatsSizeTests(unittest.TestCase):
         self.assertEqual(sum(trend["freed"]), int(1.5 * 1024 ** 3))
         self.assertEqual(trend["cumulative_freed"][-1], int(1.5 * 1024 ** 3))
         self.assertEqual(sum(trend["deletions"]), 3)
+        self.assertEqual(len(trend["drives"]), 1)
+        self.assertEqual(trend["drives"][0]["drive"], "E:")
+        self.assertEqual(trend["drives"][0]["total"], int(1.5 * 1024 ** 3))
+        self.assertEqual(sum(trend["drives"][0]["freed"]), int(1.5 * 1024 ** 3))
 
     def test_freed_trend_buckets_by_day(self):
         now = datetime.now()
@@ -187,6 +208,42 @@ class DeletionStatsSizeTests(unittest.TestCase):
         self.assertEqual(trend["cumulative_freed"][idx_b], int(3.5 * 1024 ** 3))
         self.assertEqual(trend["cumulative_freed"][-1], int(3.5 * 1024 ** 3))
         self.assertEqual(trend["labels"][-1], today.strftime("%b %d"))
+        self.assertEqual(len(trend["drives"]), 1)
+        self.assertEqual(trend["drives"][0]["drive"], "E:")
+
+    def test_freed_trend_splits_by_drive(self):
+        now = datetime.now()
+        fmt = "%Y-%m-%d %H:%M:%S,%f"
+        day_a = (now - timedelta(days=4)).strftime(fmt)[:-3]
+        day_b = (now - timedelta(days=1)).strftime(fmt)[:-3]
+        lines = [
+            f"{day_a} [INFO] Deleted: A via rule r | path: D:\\Media\\A | size: 1.00 GB",
+            f"{day_a} [INFO] Deleted: B via rule r | path: E:\\T\\B | size: 512.00 MB",
+            f"{day_b} [INFO] Deleted: C via rule r | path: d:/Media/C | size: 2.00 GB",
+            f"{day_b} [INFO] Deleted: D via rule r | path: /data/D | size: 256.00 MB",
+            f"{day_b} [INFO] Deleted: E via rule r | size: 128.00 MB",
+        ]
+        with open(os.path.join(self.tmp, "qb-cleaner.log"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        with patch.object(web, "ACTIONS_LOG_DIR", self.tmp), \
+                patch.object(web, "BASE_DIR", self.tmp):
+            trend = web.get_deletion_stats()["freed_trend"]
+        idx_a = 30 - 1 - 4
+        idx_b = 30 - 1 - 1
+        by_drive = {item["drive"]: item for item in trend["drives"]}
+        self.assertEqual(list(by_drive), ["D:", "E:", "Other", "Unknown"])
+        self.assertEqual(by_drive["D:"]["freed"][idx_a], int(1 * 1024 ** 3))
+        self.assertEqual(by_drive["D:"]["freed"][idx_b], int(2 * 1024 ** 3))
+        self.assertEqual(by_drive["E:"]["freed"][idx_a], int(0.5 * 1024 ** 3))
+        self.assertEqual(by_drive["Other"]["freed"][idx_b], int(0.25 * 1024 ** 3))
+        self.assertEqual(by_drive["Unknown"]["freed"][idx_b], int(0.125 * 1024 ** 3))
+        self.assertEqual(trend["freed"][idx_a], int(1.5 * 1024 ** 3))
+        self.assertEqual(
+            trend["freed"][idx_b],
+            int(2 * 1024 ** 3) + int(0.25 * 1024 ** 3) + int(0.125 * 1024 ** 3),
+        )
+        self.assertEqual(by_drive["D:"]["cumulative_freed"][-1], int(3 * 1024 ** 3))
+        self.assertEqual(by_drive["D:"]["total_text"], "3.00 GB")
 
     def test_no_logs_returns_empty_stats(self):
         empty = tempfile.mkdtemp()
@@ -200,6 +257,7 @@ class DeletionStatsSizeTests(unittest.TestCase):
         self.assertFalse(stats["freed_trend"]["has_data"])
         self.assertEqual(stats["freed_trend"]["days"], 30)
         self.assertEqual(sum(stats["freed_trend"]["freed"]), 0)
+        self.assertEqual(stats["freed_trend"]["drives"], [])
 
 
 if __name__ == "__main__":

@@ -106,7 +106,14 @@
                     <div style="position: relative; height: 280px;">
                         <canvas id="freed-trend-chart" aria-label="Space freed over time"></canvas>
                     </div>
-                    <p class="text-muted small mb-0 mt-2">Bars are space freed each day; the line is the running total over this window.</p>
+                    <p class="text-muted small mb-0 mt-2">Stacked bars are space freed each day on each drive; the line is the running total over this window.</p>
+                    {% if deletion_stats.freed_trend.drives %}
+                    <p class="text-muted small mb-0 mt-1">
+                        {% for drive in deletion_stats.freed_trend.drives %}
+                        <span class="me-3"><strong>{{ drive.drive }}</strong> {{ drive.total_text }}</span>
+                        {% endfor %}
+                    </p>
+                    {% endif %}
                     {% else %}
                     <p class="text-muted mb-0">No sized deletions in the last {{ deletion_stats.freed_trend.days }} days yet. The chart will fill in as cleanup runs record sizes.</p>
                     {% endif %}
@@ -210,42 +217,77 @@ function formatFreedBytes(bytes) {
     return value.toFixed(2) + ' ' + units[i];
 }
 
+const DRIVE_BAR_COLORS = [
+    ['rgba(25, 135, 84, 0.55)', 'rgba(25, 135, 84, 0.9)'],
+    ['rgba(253, 126, 20, 0.55)', 'rgba(253, 126, 20, 0.95)'],
+    ['rgba(111, 66, 193, 0.5)', 'rgba(111, 66, 193, 0.95)'],
+    ['rgba(13, 202, 240, 0.55)', 'rgba(11, 172, 204, 0.95)'],
+    ['rgba(220, 53, 69, 0.5)', 'rgba(220, 53, 69, 0.95)'],
+    ['rgba(255, 193, 7, 0.6)', 'rgba(184, 134, 11, 0.95)'],
+    ['rgba(214, 51, 132, 0.5)', 'rgba(214, 51, 132, 0.95)'],
+    ['rgba(108, 117, 125, 0.55)', 'rgba(108, 117, 125, 0.95)']
+];
+
+function driveBarDatasets() {
+    const drives = (freedTrend && freedTrend.drives) || [];
+    if (!drives.length) {
+        return [{
+            type: 'bar',
+            label: 'Daily',
+            data: (freedTrend && freedTrend.freed) || [],
+            yAxisID: 'y',
+            backgroundColor: 'rgba(25, 135, 84, 0.55)',
+            borderColor: 'rgba(25, 135, 84, 0.9)',
+            borderWidth: 1,
+            borderRadius: 3,
+            maxBarThickness: 28,
+            stack: 'daily',
+            order: 2,
+        }];
+    }
+    return drives.map(function(drive, i) {
+        const colors = DRIVE_BAR_COLORS[i % DRIVE_BAR_COLORS.length];
+        return {
+            type: 'bar',
+            label: drive.drive,
+            data: drive.freed || [],
+            yAxisID: 'y',
+            backgroundColor: colors[0],
+            borderColor: colors[1],
+            borderWidth: 1,
+            borderRadius: 3,
+            maxBarThickness: 28,
+            stack: 'daily',
+            order: 2,
+        };
+    });
+}
+
 function initFreedTrendChart() {
     const canvas = document.getElementById('freed-trend-chart');
     if (!canvas || typeof Chart === 'undefined' || !freedTrend || !freedTrend.has_data) return;
+
+    const datasets = driveBarDatasets();
+    datasets.push({
+        type: 'line',
+        label: 'Cumulative',
+        data: freedTrend.cumulative_freed || [],
+        yAxisID: 'y1',
+        borderColor: 'rgba(13, 110, 253, 0.95)',
+        backgroundColor: 'rgba(13, 110, 253, 0.12)',
+        borderWidth: 2,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        tension: 0.25,
+        fill: true,
+        order: 1,
+    });
 
     new Chart(canvas, {
         type: 'bar',
         data: {
             labels: freedTrend.labels || [],
-            datasets: [
-                {
-                    type: 'bar',
-                    label: 'Daily',
-                    data: freedTrend.freed || [],
-                    yAxisID: 'y',
-                    backgroundColor: 'rgba(25, 135, 84, 0.55)',
-                    borderColor: 'rgba(25, 135, 84, 0.9)',
-                    borderWidth: 1,
-                    borderRadius: 3,
-                    maxBarThickness: 28,
-                    order: 2,
-                },
-                {
-                    type: 'line',
-                    label: 'Cumulative',
-                    data: freedTrend.cumulative_freed || [],
-                    yAxisID: 'y1',
-                    borderColor: 'rgba(13, 110, 253, 0.95)',
-                    backgroundColor: 'rgba(13, 110, 253, 0.12)',
-                    borderWidth: 2,
-                    pointRadius: 2,
-                    pointHoverRadius: 4,
-                    tension: 0.25,
-                    fill: true,
-                    order: 1,
-                }
-            ]
+            datasets: datasets
         },
         options: {
             responsive: true,
@@ -263,17 +305,24 @@ function initFreedTrendChart() {
                         afterBody: function(items) {
                             const idx = items && items[0] ? items[0].dataIndex : -1;
                             if (idx < 0) return [];
+                            const daily = (freedTrend.freed || [])[idx] || 0;
                             const deletions = (freedTrend.deletions || [])[idx] || 0;
-                            return ['Deletions that day: ' + deletions];
+                            return [
+                                'Daily total: ' + formatFreedBytes(daily),
+                                'Deletions that day: ' + deletions
+                            ];
                         },
                         label: function(ctx) {
-                            return ctx.dataset.label + ': ' + formatFreedBytes(ctx.parsed.y || 0);
+                            const value = ctx.parsed.y || 0;
+                            if (ctx.dataset.type !== 'line' && value <= 0) return null;
+                            return ctx.dataset.label + ': ' + formatFreedBytes(value);
                         }
                     }
                 }
             },
             scales: {
                 x: {
+                    stacked: true,
                     ticks: {
                         maxRotation: 0,
                         autoSkip: true,
@@ -283,6 +332,7 @@ function initFreedTrendChart() {
                 },
                 y: {
                     type: 'linear',
+                    stacked: true,
                     position: 'left',
                     beginAtZero: true,
                     title: { display: true, text: 'Daily' },
@@ -292,6 +342,7 @@ function initFreedTrendChart() {
                 },
                 y1: {
                     type: 'linear',
+                    stacked: false,
                     position: 'right',
                     beginAtZero: true,
                     grid: { drawOnChartArea: false },

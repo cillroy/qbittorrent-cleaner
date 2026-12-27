@@ -40,7 +40,7 @@ Source: [github.com/cillroy/qbittorrent-cleaner](https://github.com/cillroy/qbit
 - Starts the web UI at tray launch by default (`web.auto_start: false` disables it)
 
 ### Web UI
-- **Dashboard** — service, qBittorrent (re-reads `rules.yaml` on each check; **Check now** refreshes status without a full page reload), next cleanup, deletion counts, and a **Local Drives** panel (fixed disks: free/used/total, auto-refreshes every 15s)
+- **Dashboard** — service, qBittorrent (re-reads `rules.yaml` on each check; **Check now** refreshes status without a full page reload), next cleanup, deletion counts, a **space freed** chart (daily totals stacked by drive), and a **Local Drives** panel (fixed disks: free/used/total, auto-refreshes every 15s)
 - **Rules** — add / edit / delete; **Test this rule** dry-runs the unsaved form against live torrents (never deletes)
 - **Scheduler** — next run countdown, last run, interval, pause, run now
 - **Logs** — **Actions** vs **Schedule** tabs

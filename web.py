@@ -250,6 +250,64 @@ def parse_logged_size(line):
         return None
 
 
+def parse_logged_path(line):
+    """Content path from a ' | path: ...' suffix, or None if absent."""
+    text = line or ""
+    marker = " | path: "
+    idx = text.find(marker)
+    if idx < 0:
+        return None
+    rest = text[idx + len(marker):].rstrip("\r\n")
+    size_idx = rest.rfind(" | size: ")
+    if size_idx >= 0:
+        rest = rest[:size_idx]
+    rest = rest.strip()
+    return rest or None
+
+
+def drive_from_path(path):
+    """Drive label for a torrent path: 'D:', UNC share, or 'Other'."""
+    text = str(path or "").strip()
+    if not text:
+        return None
+    if len(text) >= 2 and text[1] == ":" and text[0].isalpha():
+        return text[0].upper() + ":"
+    normalized = text.replace("/", "\\")
+    if normalized.startswith("\\\\"):
+        parts = [part for part in normalized.split("\\") if part]
+        if len(parts) >= 2:
+            return "\\\\" + parts[0] + "\\" + parts[1]
+        if parts:
+            return "\\\\" + parts[0]
+        return "Other"
+    return "Other"
+
+
+def parse_logged_drive(line):
+    """Drive label from a deletion log line, or None if the path is missing."""
+    return drive_from_path(parse_logged_path(line))
+
+
+def _drive_sort_key(name):
+    label = str(name or "")
+    if len(label) == 2 and label[1] == ":" and label[0].isalpha():
+        return (0, label)
+    if label.startswith("\\\\"):
+        return (1, label.lower())
+    if label == "Unknown":
+        return (3, label)
+    return (2, label.lower())
+
+
+def _cumulative_series(values):
+    running = 0
+    series = []
+    for value in values:
+        running += value
+        series.append(running)
+    return series
+
+
 _FREED_TREND_DAYS = 30
 
 
@@ -269,6 +327,7 @@ def _empty_freed_trend(days=_FREED_TREND_DAYS):
         "freed": list(zeros),
         "deletions": list(zeros),
         "cumulative_freed": list(zeros),
+        "drives": [],
         "has_data": False,
     }
 
@@ -317,6 +376,7 @@ def get_deletion_stats():
         }
         daily_freed = [0] * _FREED_TREND_DAYS
         daily_deletions = [0] * _FREED_TREND_DAYS
+        drive_daily = {}
 
         deletions_24h = 0
         deletions_30d = 0
@@ -373,6 +433,12 @@ def get_deletion_stats():
                                     daily_deletions[idx] += 1
                                     if size is not None:
                                         daily_freed[idx] += size
+                                        drive = parse_logged_drive(line) or "Unknown"
+                                        buckets = drive_daily.get(drive)
+                                        if buckets is None:
+                                            buckets = [0] * _FREED_TREND_DAYS
+                                            drive_daily[drive] = buckets
+                                        buckets[idx] += size
 
                             except (ValueError, IndexError):
                                 # Skip lines that don't match expected format
@@ -382,16 +448,26 @@ def get_deletion_stats():
                 # Skip files that can't be read
                 continue
 
-        cumulative = []
-        running = 0
-        for value in daily_freed:
-            running += value
-            cumulative.append(running)
+        cumulative = _cumulative_series(daily_freed)
+        drives = []
+        for drive in sorted(drive_daily, key=_drive_sort_key):
+            freed = drive_daily[drive]
+            total = sum(freed)
+            if total <= 0:
+                continue
+            drives.append({
+                "drive": drive,
+                "freed": freed,
+                "cumulative_freed": _cumulative_series(freed),
+                "total": total,
+                "total_text": format_size(total),
+            })
 
         trend = _empty_freed_trend()
         trend["freed"] = daily_freed
         trend["deletions"] = daily_deletions
         trend["cumulative_freed"] = cumulative
+        trend["drives"] = drives
         trend["has_data"] = any(v > 0 for v in daily_freed)
 
         return {
